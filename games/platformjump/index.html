@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Sky Jump 3D</title>
   <style>
     * { box-sizing: border-box; }
@@ -14,13 +14,18 @@
       background: #87ceeb;
       font-family: system-ui, sans-serif;
       touch-action: none;
+      overscroll-behavior: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
     }
-    canvas { display: block; }
+    canvas { display: block; touch-action: none; }
 
     #hud {
       position: fixed;
-      top: 14px;
-      left: 14px;
+      top: calc(14px + env(safe-area-inset-top));
+      left: calc(14px + env(safe-area-inset-left));
       z-index: 2;
       color: white;
       font-weight: 700;
@@ -54,53 +59,46 @@
       pointer-events: none;
     }
 
-    #mobileControls { display: none; }
-    .pad {
+    /* Laufstick: erscheint unter dem linken Daumen */
+    #stick {
       position: fixed;
-      bottom: 22px;
-      z-index: 4;
-      display: grid;
-      gap: 7px;
-      touch-action: none;
-      -webkit-user-select: none;
-      user-select: none;
+      left: calc(36px + env(safe-area-inset-left));
+      bottom: calc(36px + env(safe-area-inset-bottom));
+      z-index: 2;
+      display: none;
+      width: 120px;
+      height: 120px;
+      border: 2px solid #ffffffaa;
+      border-radius: 50%;
+      background: #10243d55;
+      opacity: 0.45;
+      pointer-events: none;
     }
-    #movePad {
-      left: 18px;
-      grid-template-columns: repeat(3, 54px);
-      grid-template-rows: repeat(2, 54px);
-    }
-    #lookPad {
-      right: 18px;
-      grid-template-columns: repeat(2, 54px);
-      grid-template-rows: repeat(2, 54px);
-    }
-    .control {
-      display: grid;
-      place-items: center;
-      border: 1px solid #ffffffaa;
-      border-radius: 14px;
-      background: #10243d99;
-      color: white;
-      font-size: 21px;
-      font-weight: 700;
-      touch-action: none;
-    }
-    #moveUp { grid-column: 2; }
-    #moveLeft { grid-column: 1; grid-row: 2; }
-    #moveDown { grid-column: 2; grid-row: 2; }
-    #moveRight { grid-column: 3; grid-row: 2; }
-    #jump {
-      grid-column: 2;
-      grid-row: 1 / 3;
-      font-size: 13px;
+    #stick.active { display: block; opacity: 1; }
+    #knob {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 52px;
+      height: 52px;
+      margin: -26px 0 0 -26px;
+      border-radius: 50%;
       background: #ff8c22cc;
     }
-    .look { font-size: 17px; }
+
+    .touchOnly { display: none; }
+    #gestures {
+      margin: 12px 0;
+      text-align: left;
+      border-spacing: 0;
+    }
+    #gestures th { padding: 2px 14px 2px 0; }
 
     @media (pointer: coarse) {
-      #mobileControls { display: block; }
-      #message { top: 38%; width: min(90%, 390px); }
+      #stick { display: block; }
+      #message { width: min(90%, 390px); }
+      .touchOnly { display: block; }
+      .mouseOnly { display: none; }
     }
   </style>
 </head>
@@ -110,22 +108,16 @@
   <div id="message">
     <strong>SKY JUMP 3D</strong><br>
     Sammle alle <span id="totalStart"></span> Sterne und erreiche die grüne Plattform!<br>
-    <small>Tippe oder klicke zum Starten</small>
+    <table id="gestures" class="touchOnly">
+      <tr><th>Laufen</th><td>links ziehen und halten</td></tr>
+      <tr><th>Umsehen</th><td>rechts wischen</td></tr>
+      <tr><th>Springen</th><td>kurz tippen</td></tr>
+    </table>
+    <small class="touchOnly">Tippe zum Starten</small>
+    <small class="mouseOnly">Klicke zum Starten</small>
   </div>
 
-  <div id="mobileControls">
-    <div class="pad" id="movePad">
-      <div class="control" id="moveUp">▲</div>
-      <div class="control" id="moveLeft">◀</div>
-      <div class="control" id="moveDown">▼</div>
-      <div class="control" id="moveRight">▶</div>
-    </div>
-    <div class="pad" id="lookPad">
-      <div class="control look" id="lookLeft">↶</div>
-      <div class="control" id="jump">SPRINGEN</div>
-      <div class="control look" id="lookRight">↷</div>
-    </div>
-  </div>
+  <div id="stick"><div id="knob"></div></div>
 
   <script type="module">
     import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js";
@@ -257,10 +249,8 @@
     };
 
     const keys = {};
-    const touch = {
-      forward: false, back: false, left: false, right: false,
-      jump: false, lookLeft: false, lookRight: false
-    };
+    // x/z: Laufrichtung von -1 bis 1, jumpBuffer: so lange (s) gilt ein Tippen noch
+    const touch = { x: 0, z: 0, jumpBuffer: 0 };
     let score = 0;
     let started = false;
     let won = false;
@@ -287,11 +277,12 @@
     // Beim Fensterwechsel fehlt das keyup, sonst läuft die Figur von allein weiter.
     addEventListener("blur", () => {
       for (const code in keys) keys[code] = false;
+      fingers.forEach((finger, id) => endFinger(id));
     });
 
     renderer.domElement.addEventListener("click", () => {
       if (!started) startGame();
-      if (matchMedia("(pointer: fine)").matches && document.pointerLockElement !== renderer.domElement) {
+      if (lastPointerType === "mouse" && document.pointerLockElement !== renderer.domElement) {
         renderer.domElement.requestPointerLock?.();
       }
     });
@@ -304,31 +295,106 @@
       }
     });
 
-    function bindHold(id, property) {
-      const el = document.getElementById(id);
-      el.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        el.setPointerCapture(e.pointerId);
-        touch[property] = true;
-        if (!started) startGame();
-      });
-      const release = (e) => {
-        e.preventDefault();
-        touch[property] = false;
-      };
-      el.addEventListener("pointerup", release);
-      el.addEventListener("pointercancel", release);
-      el.addEventListener("lostpointercapture", release);
+    // Gestensteuerung: links ziehen = laufen, rechts wischen = umsehen, tippen = springen
+    const TAP_TIME = 250;      // ms, länger gedrückt ist kein Tippen mehr
+    const TAP_DISTANCE = 12;   // px, weiter bewegt ist kein Tippen mehr
+    const STICK_RADIUS = 48;   // px, größter Ausschlag
+    const STICK_FULL = 36;     // px, ab hier volles Tempo
+    const LOOK_SPEED = 0.006;  // Drehung pro px
+
+    const canvas = renderer.domElement;
+    const stick = document.querySelector("#stick");
+    const knob = document.querySelector("#knob");
+    const fingers = new Map();
+    let lastPointerType = "mouse";
+
+    function updateStick(finger) {
+      let dx = finger.x - finger.originX;
+      let dy = finger.y - finger.originY;
+      const distance = Math.hypot(dx, dy);
+
+      // Zieht der Daumen zu weit, wandert der Stick mit.
+      if (distance > STICK_RADIUS) {
+        const ratio = STICK_RADIUS / distance;
+        finger.originX += dx * (1 - ratio);
+        finger.originY += dy * (1 - ratio);
+        dx *= ratio;
+        dy *= ratio;
+      }
+
+      const scale = Math.max(Math.min(distance, STICK_RADIUS), STICK_FULL);
+      touch.x = finger.moved ? dx / scale : 0;
+      touch.z = finger.moved ? dy / scale : 0;
+
+      stick.classList.add("active");
+      stick.style.left = `${finger.originX - 60}px`;
+      stick.style.top = `${finger.originY - 60}px`;
+      stick.style.bottom = "auto";
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
     }
 
-    bindHold("moveUp", "forward");
-    bindHold("moveDown", "back");
-    bindHold("moveLeft", "left");
-    bindHold("moveRight", "right");
-    bindHold("jump", "jump");
+    function endFinger(id) {
+      const finger = fingers.get(id);
+      if (!finger) return;
+      fingers.delete(id);
+      if (finger.role === "move") {
+        touch.x = 0;
+        touch.z = 0;
+        stick.classList.remove("active");
+        stick.removeAttribute("style");
+        knob.removeAttribute("style");
+      }
+    }
 
-    bindHold("lookLeft", "lookLeft");
-    bindHold("lookRight", "lookRight");
+    canvas.addEventListener("pointerdown", (e) => {
+      lastPointerType = e.pointerType;
+      if (e.pointerType === "mouse") return;
+
+      const side = e.clientX < innerWidth / 2 ? "move" : "look";
+      const sideTaken = [...fingers.values()].some((finger) => finger.role === side);
+      const finger = {
+        role: sideTaken ? "tap" : side,
+        x: e.clientX, y: e.clientY,
+        startX: e.clientX, startY: e.clientY,
+        originX: e.clientX, originY: e.clientY,
+        time: performance.now(),
+        moved: false,
+        canTap: started // das erste Tippen startet nur das Spiel
+      };
+      fingers.set(e.pointerId, finger);
+      if (finger.role === "move") updateStick(finger);
+      if (!started) startGame();
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      const finger = fingers.get(e.pointerId);
+      if (!finger) return;
+      const dx = e.clientX - finger.x;
+      const dy = e.clientY - finger.y;
+      finger.x = e.clientX;
+      finger.y = e.clientY;
+
+      if (Math.hypot(finger.x - finger.startX, finger.y - finger.startY) > TAP_DISTANCE) {
+        finger.moved = true;
+      }
+      if (!finger.moved) return;
+
+      if (finger.role === "move") updateStick(finger);
+      if (finger.role === "look") {
+        player.yaw -= dx * LOOK_SPEED;
+        player.pitch = THREE.MathUtils.clamp(player.pitch - dy * LOOK_SPEED * 0.8, -1.25, 1.25);
+      }
+    });
+
+    canvas.addEventListener("pointerup", (e) => {
+      const finger = fingers.get(e.pointerId);
+      if (!finger) return;
+      const isTap = !finger.moved && performance.now() - finger.time < TAP_TIME;
+      if (isTap && finger.canTap) touch.jumpBuffer = 0.15;
+      endFinger(e.pointerId);
+    });
+    canvas.addEventListener("pointercancel", (e) => endFinger(e.pointerId));
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
     function respawn() {
       player.position.set(0, 1.1, 2);
@@ -345,27 +411,26 @@
       previousTime = now;
 
       if (started && !won) {
-        const forward = keys.KeyW || keys.ArrowUp || touch.forward;
-        const back = keys.KeyS || keys.ArrowDown || touch.back;
-        const left = keys.KeyA || keys.ArrowLeft || touch.left;
-        const right = keys.KeyD || keys.ArrowRight || touch.right;
-
-        if (touch.lookLeft) player.yaw += 1.8 * dt;
-        if (touch.lookRight) player.yaw -= 1.8 * dt;
+        const forward = keys.KeyW || keys.ArrowUp;
+        const back = keys.KeyS || keys.ArrowDown;
+        const left = keys.KeyA || keys.ArrowLeft;
+        const right = keys.KeyD || keys.ArrowRight;
 
         const speed = 6.2;
-        const inputX = Number(Boolean(right)) - Number(Boolean(left));
-        const inputZ = Number(Boolean(back)) - Number(Boolean(forward));
-        const inputLength = Math.hypot(inputX, inputZ) || 1; // schräg nicht schneller als geradeaus
+        const inputX = Number(Boolean(right)) - Number(Boolean(left)) + touch.x;
+        const inputZ = Number(Boolean(back)) - Number(Boolean(forward)) + touch.z;
+        const inputLength = Math.max(1, Math.hypot(inputX, inputZ)); // schräg nicht schneller als geradeaus
         const moveX = (inputX / inputLength) * speed * dt;
         const moveZ = (inputZ / inputLength) * speed * dt;
 
         player.position.x += Math.cos(player.yaw) * moveX + Math.sin(player.yaw) * moveZ;
         player.position.z += -Math.sin(player.yaw) * moveX + Math.cos(player.yaw) * moveZ;
 
-        const jumpPressed = keys.Space || touch.jump;
+        const jumpPressed = keys.Space || touch.jumpBuffer > 0;
+        touch.jumpBuffer -= dt;
         if (jumpPressed && player.grounded) {
           player.velocityY = 7.5;
+          touch.jumpBuffer = 0;
           player.grounded = false;
         }
 
@@ -435,11 +500,16 @@
 
     requestAnimationFrame(animate);
 
-    addEventListener("resize", () => {
+    function resize() {
       camera.aspect = innerWidth / innerHeight;
+      // Im Hochformat das Blickfeld weiten, sonst sieht man die Plattformen seitlich nicht.
+      const fovFor60Wide = 2 * Math.atan(Math.tan(Math.PI / 6) / camera.aspect);
+      camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(fovFor60Wide), 75, 100);
       camera.updateProjectionMatrix();
       renderer.setSize(innerWidth, innerHeight);
-    });
+    }
+    addEventListener("resize", resize);
+    resize();
   </script>
 </body>
 </html>
