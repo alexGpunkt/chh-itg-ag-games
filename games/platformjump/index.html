@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Sky Jump 3D</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #87ceeb;
+      font-family: system-ui, sans-serif;
+      touch-action: none;
+    }
+    canvas { display: block; }
+
+    #hud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      z-index: 2;
+      color: white;
+      font-weight: 700;
+      text-shadow: 0 2px 4px #123;
+      pointer-events: none;
+    }
+    #message {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      z-index: 3;
+      transform: translate(-50%, -50%);
+      padding: 20px 26px;
+      border-radius: 16px;
+      background: #10243ddd;
+      color: white;
+      text-align: center;
+      line-height: 1.5;
+      pointer-events: none;
+    }
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      z-index: 2;
+      width: 8px;
+      height: 8px;
+      border: 2px solid white;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    #mobileControls { display: none; }
+    .pad {
+      position: fixed;
+      bottom: 22px;
+      z-index: 4;
+      display: grid;
+      gap: 7px;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    #movePad {
+      left: 18px;
+      grid-template-columns: repeat(3, 54px);
+      grid-template-rows: repeat(2, 54px);
+    }
+    #lookPad {
+      right: 18px;
+      grid-template-columns: repeat(2, 54px);
+      grid-template-rows: repeat(2, 54px);
+    }
+    .control {
+      display: grid;
+      place-items: center;
+      border: 1px solid #ffffffaa;
+      border-radius: 14px;
+      background: #10243d99;
+      color: white;
+      font-size: 21px;
+      font-weight: 700;
+      touch-action: none;
+    }
+    #moveUp { grid-column: 2; }
+    #moveLeft { grid-column: 1; grid-row: 2; }
+    #moveDown { grid-column: 2; grid-row: 2; }
+    #moveRight { grid-column: 3; grid-row: 2; }
+    #jump {
+      grid-column: 2;
+      grid-row: 1 / 3;
+      font-size: 13px;
+      background: #ff8c22cc;
+    }
+    .look { font-size: 17px; }
+
+    @media (pointer: coarse) {
+      #mobileControls { display: block; }
+      #message { top: 38%; width: min(90%, 390px); }
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">⭐ Sterne: <span id="score">0</span> / <span id="total">0</span></div>
+  <div id="crosshair"></div>
+  <div id="message">
+    <strong>SKY JUMP 3D</strong><br>
+    Sammle alle <span id="totalStart"></span> Sterne und erreiche die grüne Plattform!<br>
+    <small>Tippe oder klicke zum Starten</small>
+  </div>
+
+  <div id="mobileControls">
+    <div class="pad" id="movePad">
+      <div class="control" id="moveUp">▲</div>
+      <div class="control" id="moveLeft">◀</div>
+      <div class="control" id="moveDown">▼</div>
+      <div class="control" id="moveRight">▶</div>
+    </div>
+    <div class="pad" id="lookPad">
+      <div class="control look" id="lookLeft">↶</div>
+      <div class="control" id="jump">SPRINGEN</div>
+      <div class="control look" id="lookRight">↷</div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js";
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.Fog(0x87ceeb, 80, 350);
+
+
+    const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 400);
+    camera.rotation.order = "YXZ";
+    scene.add(camera);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x527080, 2));
+
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    sun.position.set(-10, 20, 10);
+    sun.castShadow = true;
+    scene.add(sun);
+
+    const mat = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
+	const platforms = [];
+	
+	function addPlatform(x, y, z, w, d, color) {
+	const mesh = new THREE.Mesh(
+		new THREE.BoxGeometry(w, 0.6, d),
+		mat(color)
+	);
+	mesh.position.set(x, y, z);
+	mesh.receiveShadow = true;
+	mesh.castShadow = true;
+	scene.add(mesh);
+	
+	const platform = { mesh, x, y, z, w, d };
+	platforms.push(platform);
+	return platform;
+	}
+	
+	// Startplattform
+	addPlatform(0, 0, 0, 8, 8, 0x4caf50);
+	
+	// 40 Plattformen: Der Weg wird länger und schlängelt sich nach vorne.
+	const platformColors = [
+	0x42a5f5, 0xffb74d, 0xab79e8, 0x26a69a,
+	0xef5350, 0x66bb6a, 0x5c6bc0
+	];
+	
+	let pathX = 0;
+	let pathY = 0;
+	
+	for (let i = 1; i <= 40; i++) {
+	// Abwechselnd nach links und rechts, mit begrenzter Seitenbewegung.
+	const direction = Math.sin(i * 1.15) > 0 ? 1 : -1;
+	pathX += direction * (1.4 + (i % 3) * 0.25);
+	
+	// Kleine Höhenwechsel, damit die Sprünge machbar bleiben.
+	pathY += [0, 0.5, -0.5, 0][i % 4];
+	
+	const z = -i * 6;
+	const size = i % 5 === 0 ? 4.5 : 3.6;
+	
+	addPlatform(
+		pathX,
+		pathY,
+		z,
+		size,
+		3.8,
+		platformColors[(i - 1) % platformColors.length]
+	);
+	}
+	
+	// Große Zielplattform am Ende
+	const goal = addPlatform(pathX, pathY, -246, 8, 8, 0x42c98a);
+
+
+    // Dekorative Wolken
+    for (let i = 0; i < 80; i++) {
+      const cloud = new THREE.Mesh(
+        new THREE.SphereGeometry(1, 12, 10),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 })
+      );
+      cloud.position.set(
+        (Math.random() - 0.5) * 55,
+        7 + Math.random() * 15,
+        20 - Math.random() * 350
+      );
+      cloud.scale.set(1.5 + Math.random(), 0.6, 0.8);
+      scene.add(cloud);
+    }
+
+    // Sterne
+	const stars = [];
+	
+	for (let i = 4; i <= 40; i += 4) {
+	const p = platforms[i];
+	
+	const star = new THREE.Mesh(
+		new THREE.OctahedronGeometry(0.55),
+		new THREE.MeshStandardMaterial({
+		color: 0xffee33,
+		emissive: 0x997700,
+		metalness: 0.2,
+		roughness: 0.35
+		})
+	);
+	
+	star.position.set(p.x, p.y + 1.8, p.z);
+	scene.add(star);
+	stars.push(star);
+	}
+
+    const totalStars = stars.length;
+    document.querySelector("#total").textContent = totalStars;
+    document.querySelector("#totalStart").textContent = totalStars;
+
+    const player = {
+      position: new THREE.Vector3(0, 1.1, 2),
+      velocityY: 0,
+      grounded: false,
+      yaw: 0,
+      pitch: 0
+    };
+
+    const keys = {};
+    const touch = {
+      forward: false, back: false, left: false, right: false,
+      jump: false, lookLeft: false, lookRight: false
+    };
+    let score = 0;
+    let started = false;
+    let won = false;
+    let goalHintVisible = false;
+
+    const scoreLabel = document.querySelector("#score");
+    const message = document.querySelector("#message");
+
+    function startGame() {
+      started = true;
+      message.style.display = "none";
+    }
+
+    document.addEventListener("keydown", (e) => {
+      keys[e.code] = true;
+      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+        e.preventDefault();
+      }
+      if (!started) startGame();
+    });
+
+    document.addEventListener("keyup", (e) => keys[e.code] = false);
+
+    // Beim Fensterwechsel fehlt das keyup, sonst läuft die Figur von allein weiter.
+    addEventListener("blur", () => {
+      for (const code in keys) keys[code] = false;
+    });
+
+    renderer.domElement.addEventListener("click", () => {
+      if (!started) startGame();
+      if (matchMedia("(pointer: fine)").matches && document.pointerLockElement !== renderer.domElement) {
+        renderer.domElement.requestPointerLock?.();
+      }
+    });
+
+    document.addEventListener("mousemove", (e) => {
+      if (document.pointerLockElement === renderer.domElement) {
+        player.yaw -= e.movementX * 0.0025;
+        player.pitch -= e.movementY * 0.002;
+        player.pitch = THREE.MathUtils.clamp(player.pitch, -1.25, 1.25);
+      }
+    });
+
+    function bindHold(id, property) {
+      const el = document.getElementById(id);
+      el.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        el.setPointerCapture(e.pointerId);
+        touch[property] = true;
+        if (!started) startGame();
+      });
+      const release = (e) => {
+        e.preventDefault();
+        touch[property] = false;
+      };
+      el.addEventListener("pointerup", release);
+      el.addEventListener("pointercancel", release);
+      el.addEventListener("lostpointercapture", release);
+    }
+
+    bindHold("moveUp", "forward");
+    bindHold("moveDown", "back");
+    bindHold("moveLeft", "left");
+    bindHold("moveRight", "right");
+    bindHold("jump", "jump");
+
+    bindHold("lookLeft", "lookLeft");
+    bindHold("lookRight", "lookRight");
+
+    function respawn() {
+      player.position.set(0, 1.1, 2);
+      player.velocityY = 0;
+      player.yaw = 0;
+      player.pitch = 0;
+    }
+
+    let previousTime = performance.now();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = THREE.MathUtils.clamp((now - previousTime) / 1000, 0, 0.04);
+      previousTime = now;
+
+      if (started && !won) {
+        const forward = keys.KeyW || keys.ArrowUp || touch.forward;
+        const back = keys.KeyS || keys.ArrowDown || touch.back;
+        const left = keys.KeyA || keys.ArrowLeft || touch.left;
+        const right = keys.KeyD || keys.ArrowRight || touch.right;
+
+        if (touch.lookLeft) player.yaw += 1.8 * dt;
+        if (touch.lookRight) player.yaw -= 1.8 * dt;
+
+        const speed = 6.2;
+        const inputX = Number(Boolean(right)) - Number(Boolean(left));
+        const inputZ = Number(Boolean(back)) - Number(Boolean(forward));
+        const inputLength = Math.hypot(inputX, inputZ) || 1; // schräg nicht schneller als geradeaus
+        const moveX = (inputX / inputLength) * speed * dt;
+        const moveZ = (inputZ / inputLength) * speed * dt;
+
+        player.position.x += Math.cos(player.yaw) * moveX + Math.sin(player.yaw) * moveZ;
+        player.position.z += -Math.sin(player.yaw) * moveX + Math.cos(player.yaw) * moveZ;
+
+        const jumpPressed = keys.Space || touch.jump;
+        if (jumpPressed && player.grounded) {
+          player.velocityY = 7.5;
+          player.grounded = false;
+        }
+
+        player.velocityY -= 18 * dt;
+        const oldY = player.position.y;
+        player.position.y += player.velocityY * dt;
+        player.grounded = false;
+
+        // Landen auf Plattformen
+        for (const p of platforms) {
+          const top = p.y + 0.3;
+          const insideX = Math.abs(player.position.x - p.x) < p.w / 2 - 0.2;
+          const insideZ = Math.abs(player.position.z - p.z) < p.d / 2 - 0.2;
+
+          if (
+            insideX && insideZ &&
+            player.velocityY <= 0 &&
+            oldY >= top + 0.8 &&
+            player.position.y <= top + 0.8
+          ) {
+            player.position.y = top + 0.8;
+            player.velocityY = 0;
+            player.grounded = true;
+          }
+        }
+
+        if (player.position.y < -12) respawn();
+
+        // Sterne einsammeln
+        for (let i = stars.length - 1; i >= 0; i--) {
+          const star = stars[i];
+          star.rotation.y += dt * 2;
+          star.rotation.x += dt;
+          if (player.position.distanceTo(star.position) < 1.4) {
+            scene.remove(star);
+            stars.splice(i, 1);
+            score++;
+            scoreLabel.textContent = score;
+          }
+        }
+
+        // Zielplattform: gewonnen ist erst, wenn alle Sterne gesammelt sind
+        const overGoal =
+          Math.abs(player.position.x - goal.x) < goal.w / 2 &&
+          Math.abs(player.position.z - goal.z) < goal.d / 2;
+        const onGoal = overGoal && player.grounded;
+
+        if (onGoal && score === totalStars) {
+          won = true;
+          message.innerHTML =
+            "<strong>GESCHAFFT! 🎉</strong><br>Du hast alle Sterne gesammelt!";
+          message.style.display = "block";
+        } else if (onGoal && !goalHintVisible) {
+          goalHintVisible = true;
+          message.innerHTML = `Sammle erst alle ${totalStars} Sterne! ⭐`;
+          message.style.display = "block";
+        } else if (!overGoal && goalHintVisible) {
+          goalHintVisible = false;
+          message.style.display = "none";
+        }
+      }
+
+      camera.position.copy(player.position);
+      camera.rotation.set(player.pitch, player.yaw, 0);
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+
+    addEventListener("resize", () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+  </script>
+</body>
+</html>
