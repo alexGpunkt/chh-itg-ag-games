@@ -1,0 +1,1680 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sonic Green Hill Dash</title>
+    <!-- QRCode.js für die dynamische QR-Code-Generierung ohne Backend -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        /* Retro Arcade Schriftart & Reset */
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@600;800&display=swap');
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        html, body {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background-color: #0b192c;
+            font-family: 'Inter', sans-serif;
+            touch-action: none; /* Verhindert Zoomen und Scrollen auf Mobilgeräten */
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        /* Retro HUD oben links */
+        #hud {
+            position: fixed;
+            top: 16px;
+            left: 16px;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: none;
+            font-family: 'Press Start 2P', monospace;
+            text-shadow: 2px 2px 0px #000, -1px -1px 0px #000, 1px -1px 0px #000, -1px 1px 0px #000;
+        }
+
+        .hud-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: clamp(12px, 3vw, 16px);
+        }
+
+        .hud-label {
+            color: #FFD700;
+            min-width: 75px;
+        }
+
+        .hud-value {
+            color: #FFFFFF;
+        }
+
+        .hud-value.danger {
+            color: #FF3B30;
+            animation: blink 0.5s infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+
+        /* Hamburger Menü Button oben rechts */
+        #menuBtn {
+            position: fixed;
+            top: 16px;
+            right: 16px;
+            z-index: 30;
+            width: 52px;
+            height: 52px;
+            border-radius: 14px;
+            background: linear-gradient(145deg, #1e62d0, #103c8a);
+            border: 3px solid #FFD700;
+            color: #FFFFFF;
+            font-size: 26px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+            transition: transform 0.15s ease;
+        }
+
+        #menuBtn:active {
+            transform: scale(0.92);
+        }
+
+        /* Touch Controls für Mobilgeräte */
+        #touchControls {
+            position: fixed;
+            bottom: 20px;
+            left: 0;
+            width: 100%;
+            padding: 0 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            z-index: 20;
+            pointer-events: none;
+        }
+
+        .control-group {
+            display: flex;
+            gap: 16px;
+            pointer-events: auto;
+        }
+
+        .touch-btn {
+            width: 72px;
+            height: 72px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.22);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            border: 3px solid rgba(255, 255, 255, 0.65);
+            color: #fff;
+            font-size: 28px;
+            font-weight: 800;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+            transition: background 0.1s, transform 0.1s;
+        }
+
+        .touch-btn.active, .touch-btn:active {
+            background: rgba(255, 215, 0, 0.55);
+            border-color: #FFD700;
+            transform: scale(0.93);
+        }
+
+        #btnJump {
+            width: 86px;
+            height: 86px;
+            background: rgba(229, 37, 33, 0.45);
+            border-color: #FFD700;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 13px;
+            text-shadow: 1px 1px 2px #000;
+        }
+
+        #btnJump.active, #btnJump:active {
+            background: rgba(255, 215, 0, 0.75);
+            color: #000;
+            text-shadow: none;
+        }
+
+        /* Menü & Pause Modal Overlay */
+        #menuOverlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(9, 20, 40, 0.88);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            z-index: 40;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            overflow-y: auto;
+        }
+
+        #menuOverlay.open {
+            display: flex;
+        }
+
+        .modal-card {
+            background: linear-gradient(180deg, #163a70 0%, #0d2346 100%);
+            border: 4px solid #FFD700;
+            border-radius: 24px;
+            max-width: 440px;
+            width: 100%;
+            padding: 24px;
+            color: #fff;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .modal-title {
+            font-family: 'Press Start 2P', monospace;
+            font-size: 18px;
+            color: #FFD700;
+            text-shadow: 2px 2px 0 #000;
+            line-height: 1.4;
+        }
+
+        .btn-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .menu-action-btn {
+            padding: 14px 18px;
+            border-radius: 12px;
+            border: none;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 12px;
+            cursor: pointer;
+            transition: transform 0.1s, filter 0.15s;
+            box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4);
+        }
+
+        .menu-action-btn:active {
+            transform: translateY(2px);
+        }
+
+        .btn-primary {
+            background: #28a745;
+            color: #fff;
+        }
+
+        .btn-secondary {
+            background: #1e62d0;
+            color: #fff;
+            border: 2px solid #63a4ff;
+        }
+
+        .btn-warning {
+            background: #e52521;
+            color: #fff;
+        }
+
+        /* QR-Code Bereich */
+        .qr-section {
+            background: rgba(0, 0, 0, 0.35);
+            border: 2px solid rgba(255, 215, 0, 0.4);
+            border-radius: 16px;
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .qr-label {
+            font-size: 12px;
+            font-weight: 800;
+            color: #FFD700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        #qrcode {
+            background: #ffffff;
+            padding: 10px;
+            border-radius: 12px;
+            display: inline-block;
+        }
+
+        #qrcode img, #qrcode canvas {
+            display: block;
+            margin: 0 auto;
+        }
+
+        .url-box {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 8px 10px;
+            border-radius: 8px;
+            font-size: 11px;
+            color: #a8d0ff;
+            word-break: break-all;
+            font-family: monospace;
+        }
+
+        .controls-info {
+            font-size: 12px;
+            line-height: 1.5;
+            color: #d0e2ff;
+            background: rgba(255, 255, 255, 0.08);
+            padding: 10px;
+            border-radius: 10px;
+        }
+
+        /* Start / Win / Game Over Banner */
+        #statusOverlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.65);
+            z-index: 25;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            text-align: center;
+            color: #fff;
+        }
+
+        #statusOverlay.hidden {
+            display: none;
+        }
+
+        .banner-title {
+            font-family: 'Press Start 2P', monospace;
+            font-size: clamp(22px, 5vw, 38px);
+            color: #FFD700;
+            text-shadow: 4px 4px 0 #103c8a, -2px -2px 0 #000;
+            margin-bottom: 16px;
+            line-height: 1.3;
+        }
+
+        .banner-sub {
+            font-size: 15px;
+            max-width: 420px;
+            margin-bottom: 24px;
+            line-height: 1.5;
+            color: #f0f4ff;
+        }
+
+        .play-big-btn {
+            padding: 18px 32px;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 16px;
+            background: linear-gradient(180deg, #FFD700, #FFA500);
+            color: #0b192c;
+            border: 4px solid #fff;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 8px 25px rgba(255, 215, 0, 0.5);
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.06); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Haupt-Spielfeld -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Retro HUD -->
+    <div id="hud">
+        <div class="hud-row">
+            <span class="hud-label">SCORE</span>
+            <span class="hud-value" id="hudScore">000000</span>
+        </div>
+        <div class="hud-row">
+            <span class="hud-label">TIME</span>
+            <span class="hud-value" id="hudTime">0:00</span>
+        </div>
+        <div class="hud-row">
+            <span class="hud-label">RINGS</span>
+            <span class="hud-value" id="hudRings">0</span>
+        </div>
+    </div>
+
+    <!-- Hamburger-Menü Button -->
+    <button id="menuBtn" aria-label="Menü öffnen">☰</button>
+
+    <!-- Touch-Steuerung für Mobilgeräte -->
+    <div id="touchControls">
+        <div class="control-group">
+            <button class="touch-btn" id="btnLeft" aria-label="Links">◀</button>
+            <button class="touch-btn" id="btnRight" aria-label="Rechts">▶</button>
+        </div>
+        <div class="control-group">
+            <button class="touch-btn" id="btnJump" aria-label="Springen">JUMP</button>
+        </div>
+    </div>
+
+    <!-- Start / Level Complete / Game Over Overlay -->
+    <div id="statusOverlay">
+        <div class="banner-title" id="bannerTitle">GREEN HILL DASH</div>
+        <div class="banner-sub" id="bannerSub">
+            Sammle goldene Ringe, rase durch Loopings &amp; besiege Badnik-Käfer durch Draufspringen!
+        </div>
+        <button class="play-big-btn" id="startBtn">START GAME</button>
+    </div>
+
+    <!-- Hamburger-Menü Modal mit QR-Code -->
+    <div id="menuOverlay">
+        <div class="modal-card">
+            <div class="modal-title">PAUSE &amp; MENÜ</div>
+
+            <div class="btn-stack">
+                <button class="menu-action-btn btn-primary" id="resumeBtn">▶ WEITERSPIELEN</button>
+                <button class="menu-action-btn btn-secondary" id="muteBtn">🔊 TON: AN</button>
+                <button class="menu-action-btn btn-warning" id="restartBtn">↻ LEVEL NEUSTARTEN</button>
+            </div>
+
+            <!-- QR-Code zur aktuellen Website -->
+            <div class="qr-section">
+                <div class="qr-label">📱 Auf dem Smartphone spielen / teilen</div>
+                <div id="qrcode"></div>
+                <div class="url-box" id="currentUrlText"></div>
+            </div>
+
+            <div class="controls-info">
+                <strong>Steuerung:</strong><br>
+                Mobil: Links/Rechts-Buttons &amp; JUMP.<br>
+                Desktop: Pfeiltasten / WASD &amp; Leertaste.<br>
+                <em>Tipp: In der Luft rollst du dich ein und besiegst Gegner!</em>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * RETRO WEB AUDIO SYNTHESIZER (Keine externen MP3s benötigt)
+         * ============================================================================
+         */
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            toggleMute() {
+                this.muted = !this.muted;
+                return this.muted;
+            }
+
+            playJump() {
+                if (this.muted || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(180, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(620, this.ctx.currentTime + 0.18);
+                gain.gain.setValueAtTime(0.12, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.18);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.19);
+            }
+
+            playRing() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(987.77, now); // B5
+                osc.frequency.setValueAtTime(1318.51, now + 0.06); // E6
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.005, now + 0.28);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.29);
+            }
+
+            playBadnikPop() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.exponentialRampToValueAtTime(60, now + 0.15);
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.16);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.17);
+            }
+
+            playSpring() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.exponentialRampToValueAtTime(880, now + 0.25);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.26);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.27);
+            }
+
+            playDash() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(440, now);
+                osc.frequency.exponentialRampToValueAtTime(1100, now + 0.2);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.22);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.23);
+            }
+
+            playLoseRings() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                for (let i = 0; i < 5; i++) {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(1200 - i * 140, now + i * 0.04);
+                    gain.gain.setValueAtTime(0.12, now + i * 0.04);
+                    gain.gain.exponentialRampToValueAtTime(0.005, now + i * 0.04 + 0.12);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + i * 0.04);
+                    osc.stop(now + i * 0.04 + 0.13);
+                }
+            }
+
+            playWin() {
+                if (this.muted || !this.ctx) return;
+                const notes = [523.25, 659.25, 783.99, 1046.50, 783.99, 1046.50];
+                const now = this.ctx.currentTime;
+                notes.forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+                    gain.gain.setValueAtTime(0.13, now + idx * 0.11);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + idx * 0.11 + 0.2);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + idx * 0.11);
+                    osc.stop(now + idx * 0.11 + 0.22);
+                });
+            }
+        }
+
+        const sfx = new SoundFX();
+
+        /**
+         * ============================================================================
+         * QR-CODE & HAMBURGER-MENÜ LOGIK
+         * ============================================================================
+         */
+        const menuBtn = document.getElementById('menuBtn');
+        const menuOverlay = document.getElementById('menuOverlay');
+        const resumeBtn = document.getElementById('resumeBtn');
+        const restartBtn = document.getElementById('restartBtn');
+        const muteBtn = document.getElementById('muteBtn');
+        const currentUrlText = document.getElementById('currentUrlText');
+        const qrContainer = document.getElementById('qrcode');
+
+        let isPaused = false;
+        let qrGenerated = false;
+
+        function generatePageQRCode() {
+            const url = window.location.href;
+            currentUrlText.textContent = url;
+            if (!qrGenerated && typeof QRCode !== 'undefined') {
+                qrContainer.innerHTML = '';
+                new QRCode(qrContainer, {
+                    text: url,
+                    width: 150,
+                    height: 150,
+                    colorDark: "#0b192c",
+                    colorLight: "#ffffff",
+                    correctLevel: QRCode.CorrectLevel.M
+                });
+                qrGenerated = true;
+            }
+        }
+
+        function openMenu() {
+            isPaused = true;
+            generatePageQRCode();
+            menuOverlay.classList.add('open');
+        }
+
+        function closeMenu() {
+            isPaused = false;
+            menuOverlay.classList.remove('open');
+            lastTime = performance.now();
+        }
+
+        menuBtn.addEventListener('click', () => {
+            sfx.init();
+            if (menuOverlay.classList.contains('open')) {
+                closeMenu();
+            } else {
+                openMenu();
+            }
+        });
+
+        resumeBtn.addEventListener('click', () => {
+            closeMenu();
+        });
+
+        restartBtn.addEventListener('click', () => {
+            closeMenu();
+            resetGame();
+        });
+
+        muteBtn.addEventListener('click', () => {
+            sfx.init();
+            const isMuted = sfx.toggleMute();
+            muteBtn.textContent = isMuted ? '🔇 TON: AUS' : '🔊 TON: AN';
+        });
+
+        // Initial URL setzen
+        window.addEventListener('load', generatePageQRCode);
+
+        /**
+         * ============================================================================
+         * SPIEL-KONFIGURATION & PHYSIK-KONSTANTEN
+         * ============================================================================
+         */
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+
+        function resizeCanvas() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        const GRAVITY = 0.65;
+        const ACCEL = 0.45;
+        const FRICTION = 0.92;
+        const MAX_SPEED = 11.5;
+        const BOOST_SPEED = 17.5;
+        const JUMP_FORCE = -14.2;
+        const SPRING_FORCE = -21.5;
+        const LEVEL_LENGTH = 7200;
+
+        // Eingabestatus
+        const keys = {
+            left: false,
+            right: false,
+            jump: false
+        };
+
+        // Tastatur-Events
+        window.addEventListener('keydown', (e) => {
+            sfx.init();
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+            if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+                if (!keys.jump) triggerJump();
+                keys.jump = true;
+            }
+            if (e.code === 'Escape') {
+                menuOverlay.classList.contains('open') ? closeMenu() : openMenu();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+            if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') keys.jump = false;
+        });
+
+        // Touch-Button Binding
+        function bindTouchButton(elementId, keyName, onPressCallback = null) {
+            const btn = document.getElementById(elementId);
+            const startHandler = (e) => {
+                e.preventDefault();
+                sfx.init();
+                keys[keyName] = true;
+                btn.classList.add('active');
+                if (onPressCallback) onPressCallback();
+            };
+            const endHandler = (e) => {
+                e.preventDefault();
+                keys[keyName] = false;
+                btn.classList.remove('active');
+            };
+            btn.addEventListener('touchstart', startHandler, { passive: false });
+            btn.addEventListener('touchend', endHandler, { passive: false });
+            btn.addEventListener('touchcancel', endHandler, { passive: false });
+            btn.addEventListener('mousedown', startHandler);
+            btn.addEventListener('mouseup', endHandler);
+            btn.addEventListener('mouseleave', endHandler);
+        }
+
+        bindTouchButton('btnLeft', 'left');
+        bindTouchButton('btnRight', 'right');
+        bindTouchButton('btnJump', 'jump', () => triggerJump());
+
+        /**
+         * ============================================================================
+         * SPIELZUSTAND & ENTITÄTEN
+         * ============================================================================
+         */
+        let gameState = 'START'; // START, PLAYING, WON, GAMEOVER
+        let score = 0;
+        let ringsCount = 0;
+        let elapsedTime = 0;
+        let cameraX = 0;
+        let lastTime = 0;
+        let animFrame = 0;
+
+        // Spieler (Blauer Speed-Igel)
+        const player = {
+            x: 120,
+            y: 200,
+            vx: 0,
+            vy: 0,
+            radius: 20,
+            grounded: false,
+            rolling: false,
+            facing: 1,
+            invulnerable: 0,
+            spinAngle: 0,
+            inLoop: false,
+            loopProgress: 0,
+            activeLoop: null
+        };
+
+        let platforms = [];
+        let rings = [];
+        let scatteredRings = [];
+        let badniks = [];
+        let springs = [];
+        let boostPads = [];
+        let loops = [];
+        let particles = [];
+        let goalSign = { x: LEVEL_LENGTH - 220, y: 0, spun: false, spinTimer: 0 };
+
+        function getGroundY() {
+            return height - Math.max(95, height * 0.16);
+        }
+
+        function buildLevel() {
+            const groundY = getGroundY();
+            platforms = [];
+            rings = [];
+            scatteredRings = [];
+            badniks = [];
+            springs = [];
+            boostPads = [];
+            loops = [];
+            particles = [];
+
+            // Boden-Segmente mit kleinen Schluchten (Abgründen)
+            const segments = [
+                { x: 0, w: 1400, y: groundY },
+                { x: 1540, w: 1300, y: groundY },
+                { x: 2980, w: 1500, y: groundY },
+                { x: 4620, w: 1200, y: groundY },
+                { x: 5940, w: 1400, y: groundY }
+            ];
+            segments.forEach(s => platforms.push({ ...s, h: 300, type: 'ground' }));
+
+            // Schwebende Green-Hill-Plattformen
+            const floating = [
+                { x: 480, y: groundY - 110, w: 180 },
+                { x: 740, y: groundY - 190, w: 200 },
+                { x: 1360, y: groundY - 90, w: 160 }, // Brücke über erste Schlucht
+                { x: 1850, y: groundY - 130, w: 220 },
+                { x: 2150, y: groundY - 220, w: 220 },
+                { x: 2820, y: groundY - 100, w: 150 },
+                { x: 3500, y: groundY - 140, w: 260 },
+                { x: 3850, y: groundY - 230, w: 240 },
+                { x: 4460, y: groundY - 110, w: 160 },
+                { x: 5100, y: groundY - 150, w: 280 },
+                { x: 5780, y: groundY - 95, w: 160 }
+            ];
+            floating.forEach(f => platforms.push({ x: f.x, y: f.y, w: f.w, h: 36, type: 'floating' }));
+
+            // Looping-Elemente
+            loops.push({ x: 1120, y: groundY, radius: 115 });
+            loops.push({ x: 3250, y: groundY, radius: 125 });
+            loops.push({ x: 5450, y: groundY, radius: 120 });
+
+            // Speed-Boost-Pads vor Loopings und langen Strecken
+            boostPads.push({ x: 930, y: groundY - 10, w: 54, h: 10 });
+            boostPads.push({ x: 3060, y: groundY - 10, w: 54, h: 10 });
+            boostPads.push({ x: 5260, y: groundY - 10, w: 54, h: 10 });
+
+            // Rote Sprungfedern (Springs)
+            springs.push({ x: 690, y: groundY - 18, w: 36, h: 18, bounceTimer: 0 });
+            springs.push({ x: 2080, y: groundY - 18, w: 36, h: 18, bounceTimer: 0 });
+            springs.push({ x: 3780, y: groundY - 18, w: 36, h: 18, bounceTimer: 0 });
+            springs.push({ x: 4980, y: groundY - 18, w: 36, h: 18, bounceTimer: 0 });
+
+            // Ringe platzieren (Reihen, Bögen & in Loopings)
+            const addRingLine = (startX, startY, count, dx, dy) => {
+                for (let i = 0; i < count; i++) {
+                    rings.push({
+                        x: startX + i * dx,
+                        y: startY + i * dy,
+                        collected: false
+                    });
+                }
+            };
+
+            addRingLine(260, groundY - 35, 5, 42, 0);
+            addRingLine(500, groundY - 145, 4, 42, 0);
+            addRingLine(760, groundY - 225, 4, 45, 0);
+            addRingLine(1620, groundY - 35, 5, 42, 0);
+            addRingLine(1880, groundY - 165, 4, 45, 0);
+            addRingLine(2180, groundY - 255, 4, 45, 0);
+            addRingLine(3530, groundY - 175, 5, 45, 0);
+            addRingLine(3880, groundY - 265, 5, 45, 0);
+            addRingLine(4700, groundY - 35, 6, 42, 0);
+            addRingLine(5130, groundY - 185, 5, 48, 0);
+            addRingLine(6050, groundY - 35, 8, 45, 0);
+
+            // Ringe im Kreis der Loopings
+            loops.forEach(lp => {
+                const centerY = lp.y - lp.radius;
+                for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
+                    rings.push({
+                        x: lp.x + Math.cos(a) * (lp.radius - 24),
+                        y: centerY + Math.sin(a) * (lp.radius - 24),
+                        collected: false
+                    });
+                }
+            });
+
+            // Badniks (Mechanische Moto-Bug Käfer)
+            const badnikPositions = [
+                { x: 600, minX: 460, maxX: 820, y: groundY },
+                { x: 1750, minX: 1580, maxX: 2020, y: groundY },
+                { x: 2500, minX: 2300, maxX: 2780, y: groundY },
+                { x: 3620, minX: 3510, maxX: 3740, y: groundY - 140 },
+                { x: 4150, minX: 3950, maxX: 4400, y: groundY },
+                { x: 4850, minX: 4650, maxX: 5050, y: groundY },
+                { x: 6350, minX: 6050, maxX: 6750, y: groundY }
+            ];
+            badnikPositions.forEach(b => {
+                badniks.push({
+                    x: b.x,
+                    y: b.y - 18,
+                    minX: b.minX,
+                    maxX: b.maxX,
+                    vx: -1.8,
+                    alive: true
+                });
+            });
+
+            goalSign = {
+                x: LEVEL_LENGTH - 260,
+                y: groundY,
+                spun: false,
+                spinTimer: 0
+            };
+        }
+
+        function resetGame() {
+            const groundY = getGroundY();
+            score = 0;
+            ringsCount = 0;
+            elapsedTime = 0;
+            cameraX = 0;
+
+            player.x = 120;
+            player.y = groundY - 60;
+            player.vx = 0;
+            player.vy = 0;
+            player.grounded = false;
+            player.rolling = false;
+            player.facing = 1;
+            player.invulnerable = 0;
+            player.inLoop = false;
+            player.activeLoop = null;
+
+            buildLevel();
+            updateHUD();
+            gameState = 'PLAYING';
+            document.getElementById('statusOverlay').classList.add('hidden');
+            lastTime = performance.now();
+        }
+
+        function triggerJump() {
+            if (gameState !== 'PLAYING' || isPaused) return;
+            if (player.grounded || player.inLoop) {
+                player.inLoop = false;
+                player.activeLoop = null;
+                player.vy = JUMP_FORCE;
+                player.grounded = false;
+                player.rolling = true;
+                sfx.playJump();
+                spawnParticles(player.x, player.y + player.radius, '#ffffff', 6);
+            }
+        }
+
+        function spawnParticles(x, y, color, count) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x,
+                    y,
+                    vx: (Math.random() - 0.5) * 7,
+                    vy: (Math.random() - 0.8) * 7,
+                    life: 1.0,
+                    color,
+                    size: 3 + Math.random() * 4
+                });
+            }
+        }
+
+        function scatterPlayerRings() {
+            const dropCount = Math.min(ringsCount, 18);
+            for (let i = 0; i < dropCount; i++) {
+                const angle = -Math.PI * 0.15 - (Math.PI * 0.7 * (i / Math.max(1, dropCount - 1)));
+                const speed = 5 + Math.random() * 5;
+                scatteredRings.push({
+                    x: player.x,
+                    y: player.y - 10,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - 3,
+                    life: 240 // Frames bis Verschwinden
+                });
+            }
+            ringsCount = 0;
+        }
+
+        function damagePlayer() {
+            if (player.invulnerable > 0) return;
+
+            if (ringsCount > 0) {
+                sfx.playLoseRings();
+                scatterPlayerRings();
+                player.invulnerable = 95;
+                player.vy = -8;
+                player.vx = -player.facing * 5;
+                player.rolling = false;
+            } else {
+                sfx.playLoseRings();
+                gameState = 'GAMEOVER';
+                showEndBanner('GAME OVER', 'Du hattest keine Ringe mehr! Versuch es noch einmal.');
+            }
+        }
+
+        function showEndBanner(title, subtitle) {
+            const overlay = document.getElementById('statusOverlay');
+            document.getElementById('bannerTitle').textContent = title;
+            document.getElementById('bannerSub').textContent = subtitle;
+            document.getElementById('startBtn').textContent = 'NOCHMAL SPIELEN';
+            overlay.classList.remove('hidden');
+        }
+
+        /**
+         * ============================================================================
+         * PHYSIK & SPIEL-UPDATE
+         * ============================================================================
+         */
+        function update(dt) {
+            if (gameState !== 'PLAYING' || isPaused) return;
+
+            animFrame++;
+            elapsedTime += dt;
+
+            if (player.invulnerable > 0) player.invulnerable--;
+
+            // Looping-Bewegung
+            if (player.inLoop && player.activeLoop) {
+                const lp = player.activeLoop;
+                player.loopProgress += 0.075;
+                const angle = Math.PI / 2 - player.loopProgress * Math.PI * 2;
+                const r = lp.radius - player.radius;
+                player.x = lp.x + Math.cos(angle) * r;
+                player.y = (lp.y - lp.radius) + Math.sin(angle) * r;
+                player.rolling = true;
+                player.spinAngle += 0.45;
+
+                if (player.loopProgress >= 1) {
+                    player.inLoop = false;
+                    player.activeLoop = null;
+                    player.x = lp.x + 25;
+                    player.y = lp.y - player.radius;
+                    player.vx = Math.max(player.vx, 12.5);
+                    player.vy = 0;
+                    player.grounded = true;
+                }
+            } else {
+                // Normale horizontale Beschleunigung (Sonic-Trägheit)
+                if (keys.left) {
+                    player.vx -= ACCEL;
+                    player.facing = -1;
+                } else if (keys.right) {
+                    player.vx += ACCEL;
+                    player.facing = 1;
+                } else {
+                    player.vx *= FRICTION;
+                    if (Math.abs(player.vx) < 0.1) player.vx = 0;
+                }
+
+                // Maximalgeschwindigkeit begrenzen (Boost erlaubt temporär mehr)
+                if (Math.abs(player.vx) > MAX_SPEED) {
+                    player.vx *= 0.97;
+                }
+
+                // Schwerkraft
+                player.vy += GRAVITY;
+                if (player.vy > 18) player.vy = 18;
+
+                player.x += player.vx;
+                player.y += player.vy;
+
+                // Linke Levelbegrenzung
+                if (player.x < player.radius) {
+                    player.x = player.radius;
+                    player.vx = 0;
+                }
+
+                // Plattform-Kollisionen
+                player.grounded = false;
+                for (const plat of platforms) {
+                    if (
+                        player.x + player.radius * 0.7 > plat.x &&
+                        player.x - player.radius * 0.7 < plat.x + plat.w
+                    ) {
+                        // Von oben landen
+                        if (
+                            player.vy >= 0 &&
+                            player.y + player.radius >= plat.y &&
+                            player.y + player.radius - player.vy <= plat.y + 18
+                        ) {
+                            player.y = plat.y - player.radius;
+                            player.vy = 0;
+                            player.grounded = true;
+                            player.rolling = false;
+                        }
+                    }
+                }
+
+                // Spin-Animation
+                if (player.rolling) {
+                    player.spinAngle += 0.42 * player.facing;
+                } else {
+                    player.spinAngle += player.vx * 0.06;
+                }
+
+                // Prüfung: Looping betreten
+                for (const lp of loops) {
+                    if (
+                        player.grounded &&
+                        player.vx > 8.5 &&
+                        Math.abs(player.x - lp.x) < 25 &&
+                        Math.abs((player.y + player.radius) - lp.y) < 15
+                    ) {
+                        player.inLoop = true;
+                        player.activeLoop = lp;
+                        player.loopProgress = 0;
+                        sfx.playDash();
+                        break;
+                    }
+                }
+            }
+
+            // Absturz in eine Schlucht
+            if (player.y > height + 100) {
+                ringsCount = 0;
+                damagePlayer();
+                return;
+            }
+
+            // Boost-Pads
+            for (const pad of boostPads) {
+                if (
+                    Math.abs(player.x - (pad.x + pad.w / 2)) < pad.w / 2 + player.radius &&
+                    Math.abs((player.y + player.radius) - (pad.y + pad.h)) < 20
+                ) {
+                    if (player.vx < BOOST_SPEED) {
+                        player.vx = BOOST_SPEED;
+                        player.facing = 1;
+                        sfx.playDash();
+                        spawnParticles(player.x, player.y, '#00FFFF', 8);
+                    }
+                }
+            }
+
+            // Sprungfedern (Springs)
+            for (const sp of springs) {
+                if (sp.bounceTimer > 0) sp.bounceTimer--;
+                if (
+                    player.x + player.radius > sp.x &&
+                    player.x - player.radius < sp.x + sp.w &&
+                    player.y + player.radius >= sp.y &&
+                    player.y - player.radius <= sp.y + sp.h
+                ) {
+                    player.vy = SPRING_FORCE;
+                    player.grounded = false;
+                    player.rolling = true;
+                    sp.bounceTimer = 15;
+                    sfx.playSpring();
+                    spawnParticles(sp.x + sp.w / 2, sp.y, '#FFD700', 8);
+                }
+            }
+
+            // Ringe einsammeln
+            for (const ring of rings) {
+                if (!ring.collected) {
+                    const dx = player.x - ring.x;
+                    const dy = player.y - ring.y;
+                    if (dx * dx + dy * dy < (player.radius + 14) ** 2) {
+                        ring.collected = true;
+                        ringsCount++;
+                        score += 100;
+                        sfx.playRing();
+                        spawnParticles(ring.x, ring.y, '#FFD700', 5);
+                    }
+                }
+            }
+
+            // Weggesprungene Ringe updaten & wieder einsammeln
+            for (let i = scatteredRings.length - 1; i >= 0; i--) {
+                const sr = scatteredRings[i];
+                sr.vy += 0.35;
+                sr.x += sr.vx;
+                sr.y += sr.vy;
+                sr.life--;
+
+                // Bodenabpraller
+                for (const plat of platforms) {
+                    if (sr.x > plat.x && sr.x < plat.x + plat.w && sr.y + 8 >= plat.y && sr.vy > 0) {
+                        sr.y = plat.y - 8;
+                        sr.vy = -sr.vy * 0.72;
+                    }
+                }
+
+                // Wiedereinsammeln (nach kurzer Verzögerung)
+                if (sr.life < 210) {
+                    const dx = player.x - sr.x;
+                    const dy = player.y - sr.y;
+                    if (dx * dx + dy * dy < (player.radius + 14) ** 2) {
+                        ringsCount++;
+                        score += 50;
+                        sfx.playRing();
+                        scatteredRings.splice(i, 1);
+                        continue;
+                    }
+                }
+
+                if (sr.life <= 0) {
+                    scatteredRings.splice(i, 1);
+                }
+            }
+
+            // Badniks (Gegner) updaten & Kollision
+            for (const b of badniks) {
+                if (!b.alive) continue;
+                b.x += b.vx;
+                if (b.x <= b.minX || b.x >= b.maxX) {
+                    b.vx *= -1;
+                }
+
+                const dx = player.x - b.x;
+                const dy = player.y - b.y;
+                const distSq = dx * dx + dy * dy;
+                if (distSq < (player.radius + 18) ** 2) {
+                    // Wenn Spieler springt/rollt oder von oben kommt -> Badnik besiegen!
+                    if (player.rolling || player.vy > 0) {
+                        b.alive = false;
+                        player.vy = -10.5;
+                        score += 250;
+                        sfx.playBadnikPop();
+                        spawnParticles(b.x, b.y, '#FF5722', 12);
+                        spawnParticles(b.x, b.y, '#FFFFFF', 6);
+                    } else {
+                        damagePlayer();
+                    }
+                }
+            }
+
+            // Partikel updaten
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life -= 0.045;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            // Ziel-Schild prüfen
+            if (!goalSign.spun && player.x >= goalSign.x) {
+                goalSign.spun = true;
+                goalSign.spinTimer = 60;
+                const ringBonus = ringsCount * 100;
+                score += 1000 + ringBonus;
+                sfx.playWin();
+                updateHUD();
+                setTimeout(() => {
+                    gameState = 'WON';
+                    showEndBanner(
+                        'ACT 1 CLEAR!',
+                        `Score: ${score} Punkte • Ringe: ${ringsCount} • Zeit: ${formatTime(elapsedTime)}`
+                    );
+                }, 1100);
+            }
+
+            if (goalSign.spinTimer > 0) goalSign.spinTimer--;
+
+            // Sanfte Kamera-Verfolgung
+            const targetCamX = player.x - width * 0.32;
+            cameraX += (targetCamX - cameraX) * 0.14;
+            if (cameraX < 0) cameraX = 0;
+            if (cameraX > LEVEL_LENGTH - width) cameraX = LEVEL_LENGTH - width;
+
+            updateHUD();
+        }
+
+        function formatTime(sec) {
+            const mins = Math.floor(sec / 60);
+            const secs = Math.floor(sec % 60);
+            return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+        }
+
+        function updateHUD() {
+            document.getElementById('hudScore').textContent = String(score).padStart(6, '0');
+            document.getElementById('hudTime').textContent = formatTime(elapsedTime);
+            const ringsEl = document.getElementById('hudRings');
+            ringsEl.textContent = ringsCount;
+            if (ringsCount === 0 && gameState === 'PLAYING') {
+                ringsEl.classList.add('danger');
+            } else {
+                ringsEl.classList.remove('danger');
+            }
+        }
+
+        /**
+         * ============================================================================
+         * RENDERING: GREEN HILL ZONE PARALLAX, LOOPINGS, SONIC & BADNIKS
+         * ============================================================================
+         */
+        function drawBackground() {
+            // Himmelsverlauf
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+            skyGrad.addColorStop(0, '#0055D4');
+            skyGrad.addColorStop(0.65, '#3FA9F5');
+            skyGrad.addColorStop(1, '#9BE2FF');
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, width, height);
+
+            // Parallax Wolken (langsam)
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+            for (let i = 0; i < 8; i++) {
+                const cx = ((i * 380 - cameraX * 0.12) % (width + 300) + (width + 300)) % (width + 300) - 150;
+                const cy = 60 + (i % 3) * 45;
+                ctx.beginPath();
+                ctx.arc(cx, cy, 26, 0, Math.PI * 2);
+                ctx.arc(cx + 24, cy - 8, 32, 0, Math.PI * 2);
+                ctx.arc(cx + 52, cy, 24, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Parallax Berge & Wasserfälle
+            const horizonY = getGroundY();
+            for (let i = -1; i < Math.ceil(width / 320) + 2; i++) {
+                const mx = i * 320 - ((cameraX * 0.25) % 320);
+                // Berg
+                ctx.fillStyle = '#2B7A3D';
+                ctx.beginPath();
+                ctx.moveTo(mx, horizonY);
+                ctx.lineTo(mx + 140, horizonY - 170);
+                ctx.lineTo(mx + 280, horizonY);
+                ctx.closePath();
+                ctx.fill();
+
+                // Heller Bergkamm
+                ctx.fillStyle = '#48A856';
+                ctx.beginPath();
+                ctx.moveTo(mx + 140, horizonY - 170);
+                ctx.lineTo(mx + 190, horizonY);
+                ctx.lineTo(mx + 280, horizonY);
+                ctx.closePath();
+                ctx.fill();
+
+                // Animierter Wasserfall alle 2 Berge
+                if (Math.abs(i) % 2 === 0) {
+                    const wfX = mx + 245;
+                    ctx.fillStyle = '#38B6FF';
+                    ctx.fillRect(wfX, horizonY - 110, 36, 110);
+                    ctx.fillStyle = '#FFFFFF';
+                    const offset = (animFrame * 4) % 24;
+                    for (let wy = horizonY - 105 + offset; wy < horizonY; wy += 24) {
+                        ctx.fillRect(wfX + 5, wy, 6, 10);
+                        ctx.fillRect(wfX + 22, wy - 8, 6, 10);
+                    }
+                }
+            }
+
+            // Parallax Meer am Horizont
+            ctx.fillStyle = '#0077BE';
+            ctx.fillRect(0, horizonY - 22, width, 26);
+        }
+
+        function drawCheckeredTerrain(x, y, w, h, isFloating) {
+            const tileSize = 24;
+            // Braun-oranges Karomuster wie in Green Hill Zone
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x, y, w, h);
+            ctx.clip();
+
+            for (let tx = x; tx < x + w; tx += tileSize) {
+                for (let ty = y; ty < y + h; ty += tileSize) {
+                    const col = Math.floor((tx - x) / tileSize);
+                    const row = Math.floor((ty - y) / tileSize);
+                    ctx.fillStyle = (col + row) % 2 === 0 ? '#9E4716' : '#C96A2B';
+                    ctx.fillRect(tx, ty, tileSize, tileSize);
+                }
+            }
+
+            // Leuchtend grüne Grasdecke oben
+            ctx.fillStyle = '#1DB91D';
+            ctx.fillRect(x, y, w, 14);
+            ctx.fillStyle = '#52E838';
+            ctx.fillRect(x, y, w, 5);
+
+            // Zickzack-Graskante
+            ctx.fillStyle = '#148F14';
+            for (let gx = x; gx < x + w; gx += 16) {
+                ctx.beginPath();
+                ctx.moveTo(gx, y + 14);
+                ctx.lineTo(gx + 8, y + 21);
+                ctx.lineTo(gx + 16, y + 14);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        function drawPalmTree(x, y) {
+            // Stamm
+            ctx.fillStyle = '#8B4513';
+            for (let i = 0; i < 6; i++) {
+                ctx.fillRect(x - 6 + Math.sin(i * 0.3) * 3, y - (i + 1) * 18, 12, 16);
+            }
+            const topX = x + 2;
+            const topY = y - 112;
+            // Palmenwedel
+            ctx.fillStyle = '#19B819';
+            const angles = [-2.6, -2.0, -0.8, -0.2, 0.4];
+            angles.forEach(a => {
+                ctx.save();
+                ctx.translate(topX, topY);
+                ctx.rotate(a);
+                ctx.beginPath();
+                ctx.ellipse(26, 0, 28, 8, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+        }
+
+        function drawLoop(lp) {
+            const centerY = lp.y - lp.radius;
+            ctx.save();
+            ctx.lineWidth = 22;
+            // Äußerer Stein-Bogen
+            ctx.strokeStyle = '#9E4716';
+            ctx.beginPath();
+            ctx.arc(lp.x, centerY, lp.radius, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Gestrichelter Karo-Effekt
+            ctx.setLineDash([16, 16]);
+            ctx.strokeStyle = '#D97B38';
+            ctx.beginPath();
+            ctx.arc(lp.x, centerY, lp.radius, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Grüner Innenrand
+            ctx.setLineDash([]);
+            ctx.lineWidth = 6;
+            ctx.strokeStyle = '#2CE62C';
+            ctx.beginPath();
+            ctx.arc(lp.x, centerY, lp.radius - 11, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawRing(x, y) {
+            const scaleX = Math.abs(Math.cos(animFrame * 0.1 + x * 0.02));
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(Math.max(0.25, scaleX), 1);
+
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#FFD700';
+            ctx.beginPath();
+            ctx.arc(0, 0, 11, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = '#FFF8B8';
+            ctx.beginPath();
+            ctx.arc(-2, -2, 8, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawBadnik(b) {
+            if (!b.alive) return;
+            ctx.save();
+            ctx.translate(b.x, b.y);
+            const dir = b.vx < 0 ? -1 : 1;
+            ctx.scale(dir, 1);
+
+            // Mechanischer Moto-Bug Käfer
+            // Schwarzes Rad unten
+            ctx.fillStyle = '#222';
+            ctx.beginPath();
+            ctx.arc(0, 12, 9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#888';
+            ctx.beginPath();
+            ctx.arc(0, 12, 4, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Roter Panzer
+            ctx.fillStyle = '#E52521';
+            ctx.beginPath();
+            ctx.arc(0, 4, 18, Math.PI, 0);
+            ctx.fill();
+
+            // Schwarze Punkte auf Panzer
+            ctx.fillStyle = '#111';
+            ctx.beginPath();
+            ctx.arc(-6, -4, 3.5, 0, Math.PI * 2);
+            ctx.arc(4, -7, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Kopf & gelbes Auge
+            ctx.fillStyle = '#1B3B82';
+            ctx.beginPath();
+            ctx.arc(15, 4, 8, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#FFD700';
+            ctx.beginPath();
+            ctx.arc(17, 2, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function drawSonic() {
+            // Blinken bei Unverwundbarkeit
+            if (player.invulnerable > 0 && Math.floor(player.invulnerable / 4) % 2 === 0) {
+                return;
+            }
+
+            ctx.save();
+            ctx.translate(player.x, player.y);
+
+            if (player.rolling) {
+                // Eingerollter blauer Spin-Ball
+                ctx.rotate(player.spinAngle);
+                ctx.fillStyle = '#0055FF';
+                ctx.beginPath();
+                ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Stachel-Zacken beim Rollen
+                ctx.strokeStyle = '#66B2FF';
+                ctx.lineWidth = 3;
+                for (let i = 0; i < 4; i++) {
+                    ctx.rotate(Math.PI / 2);
+                    ctx.beginPath();
+                    ctx.moveTo(4, 0);
+                    ctx.lineTo(player.radius - 2, 6);
+                    ctx.stroke();
+                }
+            } else {
+                // Laufender/Stehender blauer Igel
+                ctx.scale(player.facing, 1);
+
+                // Blaue Stacheln hinten
+                ctx.fillStyle = '#0044CC';
+                for (let i = -1; i <= 1; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(-4, i * 6 - 4);
+                    ctx.lineTo(-24, i * 7 - 2);
+                    ctx.lineTo(-4, i * 6 + 5);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                // Körper & Kopf
+                ctx.fillStyle = '#0055FF';
+                ctx.beginPath();
+                ctx.arc(0, -4, 15, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Beige Schnauze & Bauch
+                ctx.fillStyle = '#FFD1A4';
+                ctx.beginPath();
+                ctx.ellipse(6, -1, 8, 6, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Weißes Auge + grüne Iris
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.ellipse(6, -7, 4.5, 6.5, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#00AA44';
+                ctx.beginPath();
+                ctx.arc(7.5, -7, 2.2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Rote Schuhe mit weißem Streifen (animiert beim Laufen)
+                const runCycle = Math.abs(player.vx) > 0.5 ? Math.sin(animFrame * 0.45) * 8 : 0;
+                // Hinterer Schuh
+                ctx.fillStyle = '#D91E18';
+                ctx.beginPath();
+                ctx.ellipse(-4 - runCycle, 15, 8, 5, 0, 0, Math.PI * 2);
+                ctx.fill();
+                // Vorderer Schuh
+                ctx.fillStyle = '#FF2A1A';
+                ctx.beginPath();
+                ctx.ellipse(4 + runCycle, 15, 8, 5, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(2 + runCycle, 12, 4, 6);
+            }
+
+            ctx.restore();
+        }
+
+        function drawGoalSign() {
+            const x = goalSign.x;
+            const y = goalSign.y;
+            // Pfosten
+            ctx.fillStyle = '#A0AAB5';
+            ctx.fillRect(x - 4, y - 75, 8, 75);
+
+            // Drehbares Schild
+            const spinScale = goalSign.spinTimer > 0 ? Math.cos(goalSign.spinTimer * 0.6) : 1;
+            ctx.save();
+            ctx.translate(x, y - 82);
+            ctx.scale(Math.max(0.15, Math.abs(spinScale)), 1);
+
+            ctx.fillStyle = goalSign.spun ? '#0055FF' : '#E52521';
+            ctx.strokeStyle = '#FFD700';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(0, 0, 24, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = 'bold 11px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(goalSign.spun ? 'CLEAR!' : 'GOAL', 0, 0);
+            ctx.restore();
+        }
+
+        function render() {
+            drawBackground();
+
+            ctx.save();
+            ctx.translate(-cameraX, 0);
+
+            // Deko-Palmen auf dem Boden
+            const groundY = getGroundY();
+            [220, 860, 1680, 2420, 3150, 4120, 4920, 6220].forEach(px => {
+                drawPalmTree(px, groundY);
+            });
+
+            // Loopings zeichnen
+            loops.forEach(drawLoop);
+
+            // Plattformen & Boden
+            platforms.forEach(p => drawCheckeredTerrain(p.x, p.y, p.w, p.h, p.type === 'floating'));
+
+            // Boost-Pads
+            boostPads.forEach(pad => {
+                ctx.fillStyle = '#FFD700';
+                ctx.fillRect(pad.x, pad.y, pad.w, pad.h);
+                ctx.fillStyle = '#E52521';
+                ctx.beginPath();
+                ctx.moveTo(pad.x + 12, pad.y + 2);
+                ctx.lineTo(pad.x + 28, pad.y + 5);
+                ctx.lineTo(pad.x + 12, pad.y + 8);
+                ctx.fill();
+            });
+
+            // Sprungfedern
+            springs.forEach(sp => {
+                const lift = sp.bounceTimer > 0 ? 10 : 0;
+                ctx.fillStyle = '#CCCCCC';
+                ctx.fillRect(sp.x + 12, sp.y + 6 - lift, 12, 12 + lift);
+                ctx.fillStyle = '#E52521';
+                ctx.fillRect(sp.x, sp.y - lift, sp.w, 8);
+                ctx.fillStyle = '#FFD700';
+                ctx.fillRect(sp.x + 8, sp.y - lift, sp.w - 16, 3);
+            });
+
+            // Ringe & weggesprungene Ringe
+            rings.forEach(r => {
+                if (!r.collected) drawRing(r.x, r.y);
+            });
+            scatteredRings.forEach(sr => {
+                if (sr.life > 50 || Math.floor(sr.life / 4) % 2 === 0) {
+                    drawRing(sr.x, sr.y);
+                }
+            });
+
+            // Badniks
+            badniks.forEach(drawBadnik);
+
+            // Ziel-Schild
+            drawGoalSign();
+
+            // Spieler
+            drawSonic();
+
+            // Partikel
+            particles.forEach(p => {
+                ctx.globalAlpha = Math.max(0, p.life);
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.globalAlpha = 1;
+
+            ctx.restore();
+        }
+
+        /**
+         * ============================================================================
+         * HAUPT-GAME-LOOP
+         * ============================================================================
+         */
+        function gameLoop(timestamp) {
+            if (!lastTime) lastTime = timestamp;
+            const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+            lastTime = timestamp;
+
+            update(dt);
+            render();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        document.getElementById('startBtn').addEventListener('click', () => {
+            sfx.init();
+            resetGame();
+        });
+
+        window.onload = function () {
+            buildLevel();
+            render();
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
